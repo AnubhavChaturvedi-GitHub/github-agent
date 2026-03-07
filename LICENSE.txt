@@ -1,0 +1,11 @@
+Copyright (c) 2026 Anubhav Chaturvedi
+
+All rights reserved.
+
+This source code is proprietary and confidential.
+
+No part of this code may be copied, modified, distributed,
+reproduced, sublicensed, or used for commercial purposes
+without explicit written permission from the author.
+
+Unauthorized use is strictly prohibited.
