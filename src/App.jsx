@@ -1671,12 +1671,26 @@ const Chat = () => {
 
     // COUNT OWNED REPOSITORIES
     const hasRepoKeyword = msg.includes('repo') || msg.includes('repository') || msg.includes('repos')
-    const hasRepoCountCue = (hasWord(msg, 'how') && hasWord(msg, 'many')) || msg.includes('number of') || hasWord(msg, 'count') || hasWord(msg, 'total') || msg.includes('are there')
+    const hasCountCue = (hasWord(msg, 'how') && hasWord(msg, 'many')) || msg.includes('number of') || hasWord(msg, 'count') || hasWord(msg, 'total') || msg.includes('are there')
+    const hasRepoCountCue = hasCountCue
     const asksDirectoryCount = msg.includes('direct') || msg.includes('folder') || msg.includes('directory')
     const asksRepoCount = hasRepoKeyword && hasRepoCountCue && !asksDirectoryCount
 
     if (asksRepoCount) {
       operations.push({ type: 'count_owned_repos' })
+      return operations
+    }
+
+    // FOLLOWERS / FOLLOWING COUNT
+    const asksFollowers = msg.includes('follower')
+    const asksFollowing = msg.includes('following')
+    if (asksFollowers || asksFollowing) {
+      operations.push({
+        type: 'get_user_info',
+        params: {
+          focus: asksFollowers ? 'followers' : 'following',
+        },
+      })
       return operations
     }
 
@@ -1937,6 +1951,14 @@ const Chat = () => {
       }
 
       case 'get_user_info': {
+        if (params.focus === 'followers') {
+          return `TOTAL FOLLOWERS:\n${result.followers}\n\nAccount: @${result.login}\nProfile: ${result.html_url}`
+        }
+
+        if (params.focus === 'following') {
+          return `TOTAL FOLLOWING:\n${result.following}\n\nAccount: @${result.login}\nProfile: ${result.html_url}`
+        }
+
         const liveRepoCount = Number.isInteger(result.ownedRepoCount) ? result.ownedRepoCount : null
         const countCheckedAt = result.countedAt ? new Date(result.countedAt).toLocaleString() : null
         let content = 'GITHUB PROFILE:\n\n'
@@ -2262,7 +2284,7 @@ const Chat = () => {
     if (isLikelyGitHubIntent(userMessage)) {
       updateLastAssistantMessage(() => ({
         role: 'assistant',
-        content: "I couldn’t map that GitHub command safely. Please include a clear target like `owner/repo` or a GitHub URL and the action.\n\nExamples:\n- `How many repositories do I have?`\n- `Add this README to AnubhavChaturvedi-GitHub/github-agent`\n- `List 3 most recently created repositories`\n- `Delete repo AnubhavChaturvedi-GitHub/re`\n- `List issues on AnubhavChaturvedi-GitHub/my-new-repo`",
+        content: "I couldn’t map that GitHub command safely. Please include a clear target like `owner/repo` or a GitHub URL and the action.\n\nExamples:\n- `How many repositories do I have?`\n- `How many followers do I have?`\n- `Add this README to AnubhavChaturvedi-GitHub/github-agent`\n- `List 3 most recently created repositories`\n- `Delete repo AnubhavChaturvedi-GitHub/re`\n- `List issues on AnubhavChaturvedi-GitHub/my-new-repo`",
         status: null,
       }))
       setIsLoading(false)
