@@ -2,6 +2,12 @@
 
 Browser-based GitHub assistant for real repository operations, README workflows, and guided upload/push flows.
 
+## Demo Video
+
+<video src="./Demo%20Video.mp4" controls width="100%"></video>
+
+If the embedded player does not load in your viewer, use this direct file link: [Demo Video](./Demo%20Video.mp4).
+
 ## What This App Does
 
 - Live GitHub profile lookup and owned repository count
