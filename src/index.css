@@ -406,6 +406,11 @@ body::after {
 .chat-page {
   display: flex;
   flex-direction: column;
+  min-height: calc(100vh - 60px);
+  min-height: calc(100dvh - 60px);
+  height: calc(100vh - 60px);
+  height: calc(100dvh - 60px);
+  overflow: hidden;
 }
 
 .chat-header {
@@ -490,6 +495,14 @@ body::after {
   max-width: 800px;
   width: 100%;
   margin: 0 auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.chat-messages::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
 }
 
 .chat-page.has-upload-panel .chat-messages {
