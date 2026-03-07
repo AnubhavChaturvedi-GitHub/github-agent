@@ -147,6 +147,27 @@ body::after {
   background: transparent;
 }
 
+.repo-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.repo-link-icon {
+  width: 15px;
+  height: 15px;
+}
+
+.repo-stars {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.repo-link:hover .repo-stars,
+.repo-link:focus-visible .repo-stars {
+  color: var(--text-primary);
+}
+
 /* Page Layout */
 .page {
   position: relative;
