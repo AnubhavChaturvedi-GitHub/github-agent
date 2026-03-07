@@ -2,11 +2,11 @@
 
 Browser-based GitHub assistant for real repository operations, README workflows, and guided upload/push flows.
 
-## Demo Video
+## Demo GIF
 
-<video src="./Demo%20Video.mp4" controls width="100%"></video>
+![GitHub Agent Demo](./Demo%20Video.gif)
 
-If the embedded player does not load in your viewer, use this direct file link: [Demo Video](./Demo%20Video.mp4).
+If the embedded image does not load in your viewer, use this direct file link: [Demo GIF](./Demo%20Video.gif).
 
 ## What This App Does
 
