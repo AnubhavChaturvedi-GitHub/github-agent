@@ -648,6 +648,7 @@ const Chat = () => {
   const [repos, setRepos] = useState([])
   const [selectedPushRepo, setSelectedPushRepo] = useState(() => initialSessionState.selectedPushRepo)
   const [targetFolderPath, setTargetFolderPath] = useState('')
+  const [isPushPanelExpanded, setIsPushPanelExpanded] = useState(true)
   const [isQuickPushing, setIsQuickPushing] = useState(false)
   const [suggestedRepoName, setSuggestedRepoName] = useState('')
   const [isCreateAndPushing, setIsCreateAndPushing] = useState(false)
@@ -660,6 +661,7 @@ const Chat = () => {
     message: '',
   })
   const fileInputRef = useRef(null)
+  const chatInputRef = useRef(null)
   const messagesEndRef = useRef(null)
   const streamingTimeoutRef = useRef(null)
   const streamActiveRef = useRef(true)
@@ -765,6 +767,13 @@ const Chat = () => {
   }, [messages])
 
   useEffect(() => {
+    const inputEl = chatInputRef.current
+    if (!inputEl) return
+    inputEl.style.height = 'auto'
+    inputEl.style.height = `${Math.min(Math.max(inputEl.scrollHeight, 56), 180)}px`
+  }, [input])
+
+  useEffect(() => {
     persistActiveChatSessionState({
       sessionId: sessionIdRef.current,
       messages,
@@ -808,6 +817,7 @@ const Chat = () => {
 
     setUploadedFiles(prev => [...prev, ...newFiles])
     setSuggestedRepoName(detectedRepoName)
+    setIsPushPanelExpanded(true)
     setIsUploading(false)
     if (existingSuggestedRepo) {
       setSelectedPushRepo(existingSuggestedRepo.full_name)
@@ -2326,8 +2336,17 @@ const Chat = () => {
     setIsLoading(false)
   }
 
+  const handleInputKeyDown = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault()
+      if (input.trim() && !isLoading) {
+        e.currentTarget.form?.requestSubmit()
+      }
+    }
+  }
+
   return (
-    <div className="page">
+    <div className={`page chat-page ${uploadedFiles.length > 0 ? 'has-upload-panel' : ''}`}>
       <DotBackground mousePosition={mousePosition} />
       <div className="chat-header">
         <Link to="/" className="back-link">
@@ -2355,87 +2374,101 @@ const Chat = () => {
       </div>
 
       <div className="chat-input-container">
-        <div className="uploaded-files-bar">
-          {uploadedFiles.length > 0 && (
+        {uploadedFiles.length > 0 && (
+          <div className={`uploaded-files-bar ${isPushPanelExpanded ? 'expanded' : 'collapsed'}`}>
             <div className="push-action-panel">
-              <span>
-                {uploadedFiles.length} file(s) uploaded.
-                {suggestedRepoName
-                  ? existingSuggestedRepo
-                    ? ` Repo "${suggestedRepoName}" exists.`
-                    : ` Repo "${suggestedRepoName}" not found. You can create and push.`
-                  : ' Choose a repository or create one and push.'}
-              </span>
-              {pushProgress.active && (
-                <div className="push-progress">
-                  <div className="push-progress-top">
-                    <span>{pushProgress.message || 'Pushing...'}</span>
-                    <span>{pushProgress.percent}%</span>
-                  </div>
-                  <div className="push-progress-track">
-                    <div
-                      className="push-progress-fill"
-                      style={{ width: `${Math.max(0, Math.min(pushProgress.percent, 100))}%` }}
-                    ></div>
-                  </div>
-                  <div className="push-progress-meta">
-                    <span>Phase: {pushProgress.phase}</span>
-                    <span>{pushProgress.processed}/{pushProgress.total} files</span>
-                  </div>
-                </div>
-              )}
-              <div className="push-action-controls">
-                <select
-                  value={selectedPushRepo}
-                  onChange={(e) => setSelectedPushRepo(e.target.value)}
-                  className="push-repo-select"
-                >
-                  <option value="">Select repository...</option>
-                  {repos.map((repo) => (
-                    <option key={repo.id} value={repo.full_name}>
-                      {repo.full_name}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="text"
-                  value={targetFolderPath}
-                  onChange={(e) => setTargetFolderPath(e.target.value)}
-                  placeholder="Optional target path (e.g. src)"
-                  className="push-path-input"
-                />
+              <div className="push-panel-header">
+                <span>
+                  {uploadedFiles.length} file(s) uploaded.
+                  {suggestedRepoName
+                    ? existingSuggestedRepo
+                      ? ` Repo "${suggestedRepoName}" exists.`
+                      : ` Repo "${suggestedRepoName}" not found. You can create and push.`
+                    : ' Choose a repository or create one and push.'}
+                </span>
                 <button
                   type="button"
-                  className="push-action-btn"
-                  onClick={handleQuickPushNow}
-                  disabled={isQuickPushing || isLoading || isCreateAndPushing || !selectedPushRepo}
+                  className="panel-toggle-btn"
+                  onClick={() => setIsPushPanelExpanded((prev) => !prev)}
+                  aria-label={isPushPanelExpanded ? 'Collapse upload actions' : 'Expand upload actions'}
                 >
-                  {isQuickPushing ? 'Pushing...' : 'Push now'}
-                </button>
-                <button
-                  type="button"
-                  className="push-action-btn ghost"
-                  onClick={handleNeedChanges}
-                  disabled={isQuickPushing || isLoading || isCreateAndPushing}
-                >
-                  Need changes
-                </button>
-                <button
-                  type="button"
-                  className="push-action-btn create"
-                  onClick={handleCreateAndPush}
-                  disabled={isQuickPushing || isLoading || isCreateAndPushing || !uploadedFiles.length}
-                >
-                  {isCreateAndPushing
-                    ? 'Creating...'
-                    : suggestedRepoName
-                      ? `Create "${suggestedRepoName}" + Push`
-                      : 'Create New + Push'}
+                  {isPushPanelExpanded ? 'Hide' : 'Show'}
                 </button>
               </div>
+              {isPushPanelExpanded && (
+                <>
+                  {pushProgress.active && (
+                    <div className="push-progress">
+                      <div className="push-progress-top">
+                        <span>{pushProgress.message || 'Pushing...'}</span>
+                        <span>{pushProgress.percent}%</span>
+                      </div>
+                      <div className="push-progress-track">
+                        <div
+                          className="push-progress-fill"
+                          style={{ width: `${Math.max(0, Math.min(pushProgress.percent, 100))}%` }}
+                        ></div>
+                      </div>
+                      <div className="push-progress-meta">
+                        <span>Phase: {pushProgress.phase}</span>
+                        <span>{pushProgress.processed}/{pushProgress.total} files</span>
+                      </div>
+                    </div>
+                  )}
+                  <div className="push-action-controls">
+                    <select
+                      value={selectedPushRepo}
+                      onChange={(e) => setSelectedPushRepo(e.target.value)}
+                      className="push-repo-select"
+                    >
+                      <option value="">Select repository...</option>
+                      {repos.map((repo) => (
+                        <option key={repo.id} value={repo.full_name}>
+                          {repo.full_name}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      value={targetFolderPath}
+                      onChange={(e) => setTargetFolderPath(e.target.value)}
+                      placeholder="Optional target path (e.g. src)"
+                      className="push-path-input"
+                    />
+                    <button
+                      type="button"
+                      className="push-action-btn"
+                      onClick={handleQuickPushNow}
+                      disabled={isQuickPushing || isLoading || isCreateAndPushing || !selectedPushRepo}
+                    >
+                      {isQuickPushing ? 'Pushing...' : 'Push now'}
+                    </button>
+                    <button
+                      type="button"
+                      className="push-action-btn ghost"
+                      onClick={handleNeedChanges}
+                      disabled={isQuickPushing || isLoading || isCreateAndPushing}
+                    >
+                      Need changes
+                    </button>
+                    <button
+                      type="button"
+                      className="push-action-btn create"
+                      onClick={handleCreateAndPush}
+                      disabled={isQuickPushing || isLoading || isCreateAndPushing || !uploadedFiles.length}
+                    >
+                      {isCreateAndPushing
+                        ? 'Creating...'
+                        : suggestedRepoName
+                          ? `Create "${suggestedRepoName}" + Push`
+                          : 'Create New + Push'}
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
-          )}
-        </div>
+          </div>
+        )}
         <form onSubmit={handleSubmit} className="chat-input-wrapper">
           <input
             type="file"
@@ -2445,37 +2478,41 @@ const Chat = () => {
             webkitdirectory=""
             style={{ display: 'none' }}
           />
-          <button 
-            type="button" 
-            className="upload-btn"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={isUploading}
-            title="Upload files or folder"
-          >
-            {isUploading ? (
-              <span className="loading-spinner"></span>
-            ) : (
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                <polyline points="17 8 12 3 7 8"/>
-                <line x1="12" y1="3" x2="12" y2="15"/>
+          <div className="chat-compose">
+            <button
+              type="button"
+              className="upload-btn"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={isUploading}
+              title="Upload files or folder"
+            >
+              {isUploading ? (
+                <span className="loading-spinner"></span>
+              ) : (
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                  <polyline points="17 8 12 3 7 8"/>
+                  <line x1="12" y1="3" x2="12" y2="15"/>
+                </svg>
+              )}
+            </button>
+            <textarea
+              ref={chatInputRef}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={handleInputKeyDown}
+              placeholder={uploadedFiles.length > 0 ? "Ask to push files to GitHub..." : "Ask anything about GitHub or programming..."}
+              className="chat-input"
+              disabled={isLoading}
+              rows={1}
+            />
+            <button type="submit" className="send-button" disabled={!input.trim() || isLoading}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <line x1="22" y1="2" x2="11" y2="13"/>
+                <polygon points="22 2 15 22 11 13 2 9 22 2"/>
               </svg>
-            )}
-          </button>
-          <input
-            type="text"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder={uploadedFiles.length > 0 ? "Ask to push files to GitHub..." : "Ask anything about GitHub or programming..."}
-            className="chat-input"
-            disabled={isLoading}
-          />
-          <button type="submit" className="send-button" disabled={!input.trim() || isLoading}>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <line x1="22" y1="2" x2="11" y2="13"/>
-              <polygon points="22 2 15 22 11 13 2 9 22 2"/>
-            </svg>
-          </button>
+            </button>
+          </div>
         </form>
       </div>
     </div>
@@ -2511,8 +2548,8 @@ const Home = () => {
         </h1>
         
         <p className="subtitle">
-          Your intelligent companion for GitHub workflows. 
-          Automate, collaborate, and build better.
+          A clean GitHub workspace for live repository operations,
+          README workflows, and guided file push actions.
         </p>
 
         <div className="cta-section">
@@ -2527,7 +2564,7 @@ const Home = () => {
                 <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
               </svg>
             </div>
-            <span>Fast</span>
+            <span>Live Data</span>
           </div>
           <div className="feature">
             <div className="feature-icon">
@@ -2536,7 +2573,7 @@ const Home = () => {
                 <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
               </svg>
             </div>
-            <span>Secure</span>
+            <span>Token Auth</span>
           </div>
           <div className="feature">
             <div className="feature-icon">
@@ -2546,7 +2583,7 @@ const Home = () => {
                 <line x1="12" y1="16" x2="12.01" y2="16"/>
               </svg>
             </div>
-            <span>Powerful</span>
+            <span>Repo Aware</span>
           </div>
         </div>
       </div>
@@ -3047,394 +3084,152 @@ const Docs = () => {
 
   const sections = [
     { id: 'getting-started', title: 'Getting Started' },
-    { id: 'authentication', title: 'Authentication' },
-    { id: 'commands', title: 'Commands' },
-    { id: 'examples', title: 'Examples' },
-    { id: 'api-reference', title: 'API Reference' },
+    { id: 'authentication', title: 'Token Setup' },
+    { id: 'capabilities', title: 'Capabilities' },
+    { id: 'command-examples', title: 'Command Examples' },
+    { id: 'limits', title: 'Limits & Notes' },
   ]
 
   const docContent = {
     'getting-started': {
       title: 'Getting Started',
-      content: `Welcome to GitHub Agent! This guide will help you get up and running in minutes.
+      content: `GitHub Agent is a browser-based assistant for GitHub operations and optional LLM chat.
 
-## Step 1: Generate GitHub Token
-
-1. Go to GitHub.com and sign in to your account
-2. Click your profile picture in the top right corner
-3. Select "Settings" from the dropdown menu
-4. In the left sidebar, scroll down and click "Developer settings"
-5. Click "Personal access tokens" > "Tokens (classic)"
-6. Click "Generate new token (classic)"
-7. Give your token a descriptive name (e.g., "GitHub Agent")
-8. Select the following scopes:
-   - \`repo\` - Full control of private repositories
-   - \`read:user\` - Read user profile data
-9. Click "Generate token"
-10. Copy your token immediately (it won't be shown again!)
-
-## Step 2: Install GitHub Agent
-
+## Run locally
+1. Install dependencies:
 \`\`\`bash
-npm install @github/agent
+npm install
 \`\`\`
-
-## Step 3: Configure Your Project
-
-Create a \`.github-agent.json\` config file in your project root:
-
-\`\`\`json
-{
-  "github": {
-    "token": "ghp_your_token_here",
-    "owner": "your-username",
-    "repo": "your-repository-name"
-  },
-  "model": "gpt-4",
-  "maxTokens": 2000
-}
+2. Start development server:
+\`\`\`bash
+npm run dev
 \`\`\`
+3. Open the app in your browser.
 
-## Step 4: Start Using GitHub Agent
+## First run flow
+1. Open the \`Auth\` page.
+2. Add your GitHub token (required).
+3. Add your GROQ key (optional, only for non-GitHub chat responses).
+4. Go to \`Chat\` and start with a GitHub action.
 
-\`\`\`javascript
-import { GitHubAgent } from '@github/agent';
-
-const agent = new GitHubAgent({
-  token: process.env.GITHUB_TOKEN,
-  owner: 'your-username',
-  repo: 'your-repo'
-});
-
-// Start chatting with GitHub Agent
-const response = await agent.chat("Create a new issue about the login bug");
-console.log(response);
-\`\`\``
+## Session behavior
+- Chat sessions are stored in the browser.
+- Sessions automatically expire after 24 hours.
+- Expired sessions are removed automatically, with no database required.`
     },
     'authentication': {
-      title: 'Authentication',
-      content: `GitHub Agent requires authentication to interact with your GitHub repositories. Here's how to set it up properly.
+      title: 'Token Setup',
+      content: `## GitHub token (required)
+Use the \`Auth\` page button to open GitHub token creation.
 
-## Option 1: Personal Access Token (Recommended)
+Recommended classic token scopes:
+- \`repo\`
+- \`read:user\`
+- \`user:email\`
+- \`workflow\`
 
-### Generate Token from GitHub
+Paste the token into the app and click \`Save Tokens\`.
 
-1. Visit https://github.com/settings/tokens
-2. Click "Generate new token (classic)"
-3. Add a note description for your token
-4. Select the following scopes:
-   - \`repo\` - Full control of private repositories  
-   - \`read:user\` - Read user profile data
-   - \`workflow\` - Update GitHub Actions workflows
-5. Click "Generate token"
-6. Copy the token (treat it like a password!)
+## GROQ API key (optional)
+- Add your key from \`https://console.groq.com/keys\`.
+- If you refer to it as a "Grok key", use the same value here (the app expects a GROQ key).
+- This key is used for general Q&A when no GitHub operation is detected.
+- GitHub actions still run using your GitHub token even without a GROQ key.
 
-### Using Environment Variables (Recommended for Security)
+## Storage
+- Keys are stored locally in browser storage:
+- \`github_token\`
+- \`groq_api_key\`
 
-\`\`\`bash
-# In your terminal
-export GITHUB_TOKEN=ghp_your_personal_access_token
-export GITHUB_OWNER=your_username
-export GITHUB_REPO=your_repository
-\`\`\`
-
-### In Your Code
-
-\`\`\`javascript
-const agent = new GitHubAgent({
-  token: process.env.GITHUB_TOKEN,
-  owner: process.env.GITHUB_OWNER,
-  repo: process.env.GITHUB_REPO
-});
-\`\`\`
-
-## Option 2: GitHub App
-
-For organization-level access, create a GitHub App:
-
-1. Go to GitHub > Settings > Developer settings > GitHub Apps
-2. Click "New GitHub App"
-3. Set permissions for repo, issues, pull requests
-4. Generate a private key
-5. Use the App's credentials in GitHub Agent
-
-## Option 3: Enterprise GitHub
-
-For GitHub Enterprise Server or GitHub Enterprise Cloud:
-
-\`\`\`javascript
-const agent = new GitHubAgent({
-  token: 'your-enterprise-token',
-  baseUrl: 'https://github.yourcompany.com/api/v3',
-  owner: 'your-org',
-  repo: 'your-repo'
-});
-\`\`\`
-
-## Security Best Practices
-
-- Never commit your token to version control
-- Use environment variables or secrets management
-- Rotate your tokens periodically
-- Set token expiration dates`
+## Security notes
+- Never share tokens in screenshots or logs.
+- Revoke and regenerate tokens if exposed.
+- Use a separate token per environment when possible.`
     },
-    'commands': {
-      title: 'Commands',
-      content: `GitHub Agent understands natural language commands. Here are the most common ones:
+    'capabilities': {
+      title: 'Capabilities',
+      content: `## Account and profile
+- Show your profile details.
+- Count repositories you actually own (live pagination).
 
-## Issue Commands
+## Repository operations
+- List repositories with sort and limit behavior.
+- Read repository details from \`owner/repo\` or full GitHub repo URL.
+- Create, rename/update, and delete repositories.
+- Search repositories by query.
 
-| Command | Description |
-|---------|-------------|
-| \`Create issue about...\` | Create a new GitHub issue |
-| \`List all issues\` | List all repository issues |
-| \`Show open issues\` | Show only open issues |
-| \`Close issue #5\` | Close a specific issue |
-| \`Add label bug to issue #3\` | Add a label to an issue |
-| \`Assign issue to someone\` | Assign issue to a user |
+## README workflows
+- Add or update README in a target repository.
+- Verify README write after commit and report commit SHA.
+- Add or update profile README in \`username/username\` (profile repo can be created if missing).
 
-## Pull Request Commands
+## Issues and branches
+- List issues for a repository.
+- Create issue from chat text.
+- Close issue by number.
+- List branches for a repository.
 
-| Command | Description |
-|---------|-------------|
-| \`Create PR for feature x\` | Create a new pull request |
-| \`List open PRs\` | Show all open pull requests |
-| \`Review PR #12\` | Get details of a PR |
-| \`Merge PR #8\` | Merge a pull request |
-| \`Add reviewers to PR\` | Add reviewers to PR |
-| \`Request review on PR #5\` | Request review from team |
+## Repository analysis helpers
+- Get full repository tree (files/directories).
+- Count directories across your latest repositories.
 
-## Repository Commands
-
-| Command | Description |
-|---------|-------------|
-| \`Show repo stats\` | Display repository statistics |
-| \`List branches\` | Show all branches |
-| \`Create branch feature-x\` | Create a new branch |
-| \`Delete branch old-feature\` | Delete a branch |
-| \`Show commits today\` | Show recent commits |
-
-## Code Analysis
-
-| Command | Description |
-|---------|-------------|
-| \`Analyze this code\` | Analyze codebase for issues |
-| \`Find security vulnerabilities\` | Scan for security issues |
-| \`Explain function xyz\` | Explain a specific function |
-| \`Suggest improvements for PR\` | Code quality suggestions |`
+## Upload and push
+- Upload folder/files from browser.
+- Push to selected repository and optional path.
+- Create a new repository and push in one flow.
+- Progress states are shown during push (prepare/upload/commit/ref update).`
     },
-    'examples': {
-      title: 'Examples',
-      content: `Here are practical examples of using GitHub Agent in real projects.
+    'command-examples': {
+      title: 'Command Examples',
+      content: `Use plain English. Include \`owner/repo\` or a GitHub URL when relevant.
 
-## Automate Issue Management
+## Profile and repository count
+- \`How many repositories do I have?\`
+- \`My profile\`
 
-Automatically label and triage new issues:
+## Repository operations
+- \`List 3 most recently created repositories\`
+- \`Show repo AnubhavChaturvedi-GitHub/github-agent\`
+- \`Create repo github-agent-sandbox\`
+- \`Delete repo AnubhavChaturvedi-GitHub/github-agent-sandbox\`
+- \`Search repositories for browser automation\`
 
-\`\`\`javascript
-import { GitHubAgent } from '@github/agent';
+## README actions
+- \`Add this README to AnubhavChaturvedi-GitHub/github-agent\`
+- \`Update README in AnubhavChaturvedi-GitHub/github-agent\`
+- \`Add this README to my profile\`
 
-const agent = new GitHubAgent({
-  token: process.env.GITHUB_TOKEN,
-  owner: 'my-org',
-  repo: 'my-app'
-});
+## Issues and branches
+- \`List issues on AnubhavChaturvedi-GitHub/github-agent\`
+- \`Create issue login page breaks on mobile in AnubhavChaturvedi-GitHub/github-agent\`
+- \`Close issue 12 on AnubhavChaturvedi-GitHub/github-agent\`
+- \`Show branches on AnubhavChaturvedi-GitHub/github-agent\`
 
-// Listen for new issues
-agent.on('issue.created', async (issue) => {
-  // AI classifies the issue
-  const labels = await agent.ai.classify(issue.title + ' ' + issue.body);
-  
-  // Add labels automatically
-  await issue.addLabels(labels);
-  
-  // Assign reviewer based on area
-  const reviewer = await agent.ai.suggestReviewer(issue);
-  await issue.assignReviewer(reviewer);
-  
-  console.log(\`Issue #\${issue.number} processed and labeled: \${labels.join(', ')}\`);
-});
-\`\`\`
-
-## Automated Code Reviews
-
-Auto-review pull requests:
-
-\`\`\`javascript
-agent.on('pr.opened', async (pr) => {
-  // Analyze the PR changes
-  const analysis = await pr.analyze();
-  
-  // Post automated review
-  await pr.review({
-    body: \`## Code Review Summary\n\n\${analysis.summary}\n\n### Issues Found: \${analysis.issues.length}\n### Suggestions: \${analysis.suggestions.length}\`,
-    event: analysis.issues.length > 0 ? 'REQUEST_CHANGES' : 'COMMENT'
-  });
-  
-  // Add relevant labels
-  await pr.addLabels(analysis.categories);
-});
-\`\`\`
-
-## Continuous Integration
-
-Smart CI/CD decisions:
-
-\`\`\`javascript
-agent.on('push', async (context) => {
-  // Analyze what changed
-  const impact = await agent.ai.analyzeChanges(context.commits);
-  
-  // Decide what tests to run
-  if (impact.affectsProduction) {
-    await triggerCI({ 
-      tests: 'all',
-      deploy: true 
-    });
-  } else {
-    await triggerCI({ 
-      tests: impact.relatedTests,
-      deploy: false 
-    });
-  }
-  
-  console.log(\`Analyzed \${context.commits.length} commits, ran \${impact.relatedTests} tests\`);
-});
-\`\`\`
-
-## Release Management
-
-Automated releases:
-
-\`\`\`javascript
-agent.on('pr.merged', async (pr) => {
-  // Check if it's a release PR
-  if (pr.labels.includes('release')) {
-    // Create release notes
-    const notes = await agent.ai.generateReleaseNotes(pr);
-    
-    // Create GitHub release
-    await pr.repo.createRelease({
-      tag: \`v\${pr.version}\`,
-      name: \`Release \${pr.version}\`,
-      body: notes
-    });
-  }
-});
-\`\`\``
+## Tree and structure
+- \`Show tree for AnubhavChaturvedi-GitHub/github-agent\`
+- \`Count directories in my repositories\``
     },
-    'api-reference': {
-      title: 'API Reference',
-      content: `Complete API reference for GitHub Agent.
+    'limits': {
+      title: 'Limits & Notes',
+      content: `## API and rate limits
+- All GitHub actions use the GitHub REST API.
+- Push operations estimate API quota and can fail early when rate limit is too low.
 
-## Constructor
+## README commit verification
+- README updates are verified by reading the written file after commit.
+- If verification fails, the app reports branch/scope/protection hints.
 
-\`\`\`typescript
-new GitHubAgent(config: AgentConfig): Agent
-\`\`\`
+## Input expectations
+- For destructive actions, provide exact target repo.
+- Ambiguous commands trigger a safe fallback asking for clearer \`owner/repo\` input.
 
-### AgentConfig Interface
+## Browser-only persistence
+- Chat history and context are saved in browser storage.
+- Active chat sessions automatically rotate after 24 hours.
 
-\`\`\`typescript
-interface AgentConfig {
-  token: string;           // GitHub personal access token
-  owner: string;           // Repository owner (username or org)
-  repo: string;           // Repository name
-  model?: string;         // AI model (default: 'gpt-4')
-  maxTokens?: number;     // Max response tokens (default: 2000)
-  baseUrl?: string;       // For GitHub Enterprise
-}
-\`\`\`
-
-## Methods
-
-### .chat(message: string): Promise<Response>
-
-Send a natural language message and get AI response.
-
-\`\`\`javascript
-const response = await agent.chat("What's the status of issue #42?");
-console.log(response.message);
-\`\`\`
-
-### .execute(command: string): Promise<Result>
-
-Execute a GitHub command directly.
-
-\`\`\`javascript
-const result = await agent.execute("create issue Bug in login");
-console.log(result.success);
-\`\`\`
-
-### .on(event: string, handler: Function): void
-
-Register event handlers for GitHub webhooks.
-
-\`\`\`javascript
-agent.on('issue.created', async (issue) => {
-  // Handle new issue
-});
-
-agent.on('pr.opened', async (pr) => {
-  // Handle new PR
-});
-\`\`\`
-
-### .listIssues(options?: ListOptions): Promise<Issue[]>
-
-List repository issues.
-
-\`\`\`javascript
-const issues = await agent.listIssues({ 
-  state: 'open',
-  labels: 'bug'
-});
-\`\`\`
-
-### .createIssue(data: IssueData): Promise<Issue>
-
-Create a new issue.
-
-\`\`\`javascript
-const issue = await agent.createIssue({
-  title: 'Bug in login',
-  body: 'Description here',
-  labels: ['bug', 'priority']
-});
-\`\`\`
-
-## Events
-
-| Event | Description |
-|-------|-------------|
-| \`issue.created\` | New issue opened |
-| \`issue.updated\` | Issue modified |
-| \`issue.closed\` | Issue closed |
-| \`pr.opened\` | New pull request |
-| \`pr.merged\` | PR merged |
-| \`pr.closed\` | PR closed |
-| \`push\` | Code pushed |
-| \`release\` | Release published |
-
-## Response Types
-
-\`\`\`typescript
-interface Response {
-  message: string;      // AI response message
-  action?: string;       // Action taken (if any)
-  data?: any;          // Additional data
-}
-
-interface Issue {
-  number: number;
-  title: string;
-  body: string;
-  state: string;
-  labels: string[];
-  assignees: string[];
-  createdAt: Date;
-}
-\`\`\``
+## Scope of this app
+- This is a web UI client, not an installable npm SDK.
+- API calls are executed from the app using your configured keys.`
     }
   }
 
@@ -3499,8 +3294,8 @@ const Features = () => {
           <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
         </svg>
       ),
-      title: 'Natural Language Chat',
-      description: 'Interact with your GitHub repositories using plain English. No need to remember complex commands.'
+      title: 'Natural Language GitHub Ops',
+      description: 'Run repository workflows in plain English with safer intent parsing and explicit target matching.'
     },
     {
       icon: (
@@ -3509,8 +3304,8 @@ const Features = () => {
           <polyline points="12 6 12 12 16 14"/>
         </svg>
       ),
-      title: 'Automated Workflows',
-      description: 'Set up intelligent automation for issue triage, PR reviews, and deployment pipelines.'
+      title: 'Live Repository Count',
+      description: 'Count owned repositories with live pagination instead of relying on stale public counters.'
     },
     {
       icon: (
@@ -3518,8 +3313,8 @@ const Features = () => {
           <path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/>
         </svg>
       ),
-      title: 'Smart Code Review',
-      description: 'AI-powered code reviews that catch bugs, suggest improvements, and ensure best practices.'
+      title: 'README Commit + Verify',
+      description: 'Write README files for repositories or profile repos and verify commit results with branch-aware checks.'
     },
     {
       icon: (
@@ -3527,8 +3322,8 @@ const Features = () => {
           <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
         </svg>
       ),
-      title: 'Security Analysis',
-      description: 'Continuously scan for vulnerabilities and security issues in your codebase.'
+      title: 'Issues, Branches, Tree',
+      description: 'Fetch issues and branches, inspect repository tree, and run directory counts across recent repos.'
     },
     {
       icon: (
@@ -3536,8 +3331,8 @@ const Features = () => {
           <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
         </svg>
       ),
-      title: 'Lightning Fast',
-      description: 'Optimized for speed with sub-millisecond response times for all GitHub operations.'
+      title: 'Upload + Push Workflow',
+      description: 'Upload files/folders, select target repo/path, push with progress, or create a repository and push in one flow.'
     },
     {
       icon: (
@@ -3546,8 +3341,8 @@ const Features = () => {
           <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
         </svg>
       ),
-      title: 'Enterprise Security',
-      description: 'Bank-grade encryption and SOC 2 compliance for your sensitive data.'
+      title: 'Browser Session Memory',
+      description: 'Session history stays in browser storage and automatically expires after 24 hours.'
     }
   ]
 
