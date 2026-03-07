@@ -134,6 +134,7 @@ const GITHUB_MAX_AUTO_WAIT_MS = 3 * 60 * 1000
 const GITHUB_TREE_CHUNK_MAX_FILES = 120
 const GITHUB_TREE_CHUNK_MAX_BYTES = 750_000
 const GITHUB_INLINE_FILE_MAX_BYTES = 180_000
+const GITHUB_REPO_COUNT_MAX_PAGES = 300
 
 const encodeToBase64 = (value) => btoa(unescape(encodeURIComponent(value)))
 
@@ -286,7 +287,25 @@ const parseRequestedLimit = (message) => {
 const isLikelyGitHubIntent = (message) => {
   const text = message.toLowerCase()
   const githubNouns = ['github', 'repo', 'repository', 'issue', 'branch', 'pr', 'pull request', 'organization', 'org']
-  const githubActions = ['create', 'delete', 'remove', 'list', 'show', 'get', 'close', 'open', 'rename', 'update', 'search', 'find', 'count']
+  const githubActions = [
+    'create',
+    'delete',
+    'remove',
+    'list',
+    'show',
+    'get',
+    'close',
+    'open',
+    'rename',
+    'update',
+    'search',
+    'find',
+    'count',
+    'how many',
+    'number of',
+    'total',
+    'are there',
+  ]
   return githubNouns.some((noun) => text.includes(noun)) && githubActions.some((verb) => text.includes(verb))
 }
 
@@ -416,6 +435,39 @@ const githubRequest = async (token, path, options = {}) => {
   }
 
   throw new Error('GitHub request failed unexpectedly.')
+}
+
+const countOwnedRepositories = async (token, login = '') => {
+  const normalizedLogin = String(login || '').toLowerCase()
+  const perPage = 100
+  let page = 1
+  let total = 0
+
+  while (page <= GITHUB_REPO_COUNT_MAX_PAGES) {
+    const pageData = await githubRequest(
+      token,
+      `/user/repos?affiliation=owner&sort=created&direction=desc&per_page=${perPage}&page=${page}`,
+      { maxRetries: 2 },
+    )
+    const reposBatch = Array.isArray(pageData) ? pageData : []
+
+    if (reposBatch.length === 0) break
+
+    if (normalizedLogin) {
+      total += reposBatch.filter((repo) => String(repo?.owner?.login || '').toLowerCase() === normalizedLogin).length
+    } else {
+      total += reposBatch.length
+    }
+
+    if (reposBatch.length < perPage) break
+    page += 1
+  }
+
+  if (page > GITHUB_REPO_COUNT_MAX_PAGES) {
+    throw new Error(`Unable to compute repository count after ${GITHUB_REPO_COUNT_MAX_PAGES} pages.`)
+  }
+
+  return total
 }
 
 const Chat = () => {
@@ -924,7 +976,30 @@ const Chat = () => {
       }
 
       case 'get_user_info': {
-        return githubRequest(token, '/user')
+        const userInfo = await githubRequest(token, '/user')
+        let ownedRepoCount = null
+        try {
+          ownedRepoCount = await countOwnedRepositories(token, userInfo.login)
+        } catch (error) {
+          console.error('Failed to fetch live owned repository count:', error)
+        }
+        return {
+          ...userInfo,
+          ownedRepoCount,
+          countedAt: new Date().toISOString(),
+        }
+      }
+
+      case 'count_owned_repos': {
+        const userInfo = await githubRequest(token, '/user')
+        const ownedRepoCount = await countOwnedRepositories(token, userInfo.login)
+        return {
+          login: userInfo.login,
+          name: userInfo.name || userInfo.login,
+          ownedRepoCount,
+          countedAt: new Date().toISOString(),
+          profileUrl: userInfo.html_url,
+        }
       }
 
       case 'delete_repo_by_name': {
@@ -1186,6 +1261,17 @@ const Chat = () => {
       return operations
     }
 
+    // COUNT OWNED REPOSITORIES
+    const hasRepoKeyword = msg.includes('repo') || msg.includes('repository') || msg.includes('repos')
+    const hasRepoCountCue = (hasWord(msg, 'how') && hasWord(msg, 'many')) || msg.includes('number of') || hasWord(msg, 'count') || hasWord(msg, 'total') || msg.includes('are there')
+    const asksDirectoryCount = msg.includes('direct') || msg.includes('folder') || msg.includes('directory')
+    const asksRepoCount = hasRepoKeyword && hasRepoCountCue && !asksDirectoryCount
+
+    if (asksRepoCount) {
+      operations.push({ type: 'count_owned_repos' })
+      return operations
+    }
+
     // COUNT DIRECTORIES
     if ((hasWord(msg, 'how') && (hasWord(msg, 'many') || hasWord(msg, 'much'))) && (msg.includes('direct') || msg.includes('folder') || msg.includes('directory'))) {
       operations.push({ type: 'count_directories' })
@@ -1406,15 +1492,37 @@ const Chat = () => {
       }
 
       case 'get_user_info': {
+        const liveRepoCount = Number.isInteger(result.ownedRepoCount) ? result.ownedRepoCount : null
+        const countCheckedAt = result.countedAt ? new Date(result.countedAt).toLocaleString() : null
         let content = 'GITHUB PROFILE:\n\n'
         content += `Name: ${result.name || result.login}\n`
         content += `Username: @${result.login}\n`
-        content += `Repos: ${result.public_repos} | Followers: ${result.followers} | Following: ${result.following}\n`
+        content += `Repos: ${liveRepoCount !== null ? liveRepoCount : result.public_repos} (${liveRepoCount !== null ? 'owned, live' : 'public'}) | Followers: ${result.followers} | Following: ${result.following}\n`
+        if (countCheckedAt && liveRepoCount !== null) {
+          content += `Repo count checked at: ${countCheckedAt}\n`
+        }
         if (result.bio) {
           content += `Bio: ${result.bio}\n`
         }
         content += `\nProfile: ${result.html_url}`
         return content
+      }
+
+      case 'count_owned_repos': {
+        const ownedRepoCount = Number.isInteger(result.ownedRepoCount) ? result.ownedRepoCount : null
+        if (ownedRepoCount === null) {
+          return 'Could not compute owned repository count right now.'
+        }
+        const checkedAt = result.countedAt ? new Date(result.countedAt).toLocaleString() : null
+        let content = `TOTAL REPOSITORIES CREATED:\n${ownedRepoCount}\n\n`
+        content += `Account: @${result.login}\n`
+        if (checkedAt) {
+          content += `Checked live: ${checkedAt}\n`
+        }
+        if (result.profileUrl) {
+          content += `Profile: ${result.profileUrl}`
+        }
+        return content.trim()
       }
 
       case 'search_repos': {
@@ -1649,7 +1757,7 @@ const Chat = () => {
     if (isLikelyGitHubIntent(userMessage)) {
       updateLastAssistantMessage(() => ({
         role: 'assistant',
-        content: "I couldn’t map that GitHub command safely. Please include a clear target like `owner/repo` or a GitHub URL and the action.\n\nExamples:\n- `List 3 most recently created repositories`\n- `Delete repo AnubhavChaturvedi-GitHub/re`\n- `List issues on AnubhavChaturvedi-GitHub/my-new-repo`",
+        content: "I couldn’t map that GitHub command safely. Please include a clear target like `owner/repo` or a GitHub URL and the action.\n\nExamples:\n- `How many repositories do I have?`\n- `List 3 most recently created repositories`\n- `Delete repo AnubhavChaturvedi-GitHub/re`\n- `List issues on AnubhavChaturvedi-GitHub/my-new-repo`",
         status: null,
       }))
       setIsLoading(false)
