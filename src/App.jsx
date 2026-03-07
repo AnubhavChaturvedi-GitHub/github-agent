@@ -135,8 +135,18 @@ const GITHUB_TREE_CHUNK_MAX_FILES = 120
 const GITHUB_TREE_CHUNK_MAX_BYTES = 750_000
 const GITHUB_INLINE_FILE_MAX_BYTES = 180_000
 const GITHUB_REPO_COUNT_MAX_PAGES = 300
+const CHAT_SESSION_STORAGE_KEY = 'github_agent_chat_sessions_v1'
+const CHAT_ACTIVE_SESSION_STORAGE_KEY = 'github_agent_active_chat_session_id'
+const CHAT_SESSION_TTL_MS = 24 * 60 * 60 * 1000
 
 const encodeToBase64 = (value) => btoa(unescape(encodeURIComponent(value)))
+const decodeFromBase64 = (value) => decodeURIComponent(escape(atob(value)))
+
+const DEFAULT_CHAT_WELCOME_MESSAGE = "Hello! I'm your GitHub Agent.\n\nI can help you with:\n\n- List your repositories\n- Create or delete repositories\n- Manage issues, branches, PRs\n- Upload files to GitHub\n- Code help and programming questions\n\nWhat would you like help with?"
+
+const createDefaultChatMessages = () => [
+  { role: 'assistant', content: DEFAULT_CHAT_WELCOME_MESSAGE },
+]
 
 const normalizeGitHubPath = (path = '') => path.trim().replace(/^\/+|\/+$/g, '')
 
@@ -282,6 +292,22 @@ const parseRequestedLimit = (message) => {
   }
 
   return null
+}
+
+const extractReadmeContentFromText = (text = '') => {
+  if (!text || typeof text !== 'string') return ''
+
+  const markdownCodeBlockMatch = text.match(/```(?:markdown|md)?\s*([\s\S]*?)```/i)
+  if (markdownCodeBlockMatch?.[1]) {
+    return markdownCodeBlockMatch[1].trim()
+  }
+
+  const contentLineMatch = text.match(/(?:^|\n)\s*content\s*:\s*(.+)$/im)
+  if (contentLineMatch?.[1]) {
+    return contentLineMatch[1].trim()
+  }
+
+  return ''
 }
 
 const isLikelyGitHubIntent = (message) => {
@@ -470,10 +496,147 @@ const countOwnedRepositories = async (token, login = '') => {
   return total
 }
 
+const readStoredChatSessions = () => {
+  if (typeof window === 'undefined') return []
+
+  try {
+    const raw = window.localStorage.getItem(CHAT_SESSION_STORAGE_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+const writeStoredChatSessions = (sessions) => {
+  if (typeof window === 'undefined') return
+  window.localStorage.setItem(CHAT_SESSION_STORAGE_KEY, JSON.stringify(sessions))
+}
+
+const sanitizeStoredMessages = (messages) => {
+  if (!Array.isArray(messages)) return createDefaultChatMessages()
+  const normalized = messages
+    .map((entry) => ({
+      role: entry?.role === 'user' ? 'user' : 'assistant',
+      content: typeof entry?.content === 'string' ? entry.content : '',
+    }))
+    .filter((entry) => entry.role === 'user' || entry.content.trim().length > 0)
+
+  return normalized.length > 0 ? normalized : createDefaultChatMessages()
+}
+
+const sanitizeStoredConversation = (conversation) => {
+  if (!Array.isArray(conversation)) return []
+  return conversation
+    .map((entry) => ({
+      role: entry?.role === 'user' ? 'user' : 'assistant',
+      content: typeof entry?.content === 'string' ? entry.content : '',
+    }))
+    .filter((entry) => entry.content.trim().length > 0)
+}
+
+const createChatSessionId = () => {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return `chat-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`
+}
+
+const pruneExpiredChatSessions = (sessions, now = Date.now()) => (
+  sessions.filter((session) => {
+    const createdAt = Number(session?.createdAt || 0)
+    return createdAt > 0 && (now - createdAt) < CHAT_SESSION_TTL_MS
+  })
+)
+
+const getOrCreateActiveChatSessionState = () => {
+  const fallback = {
+    id: '',
+    createdAt: Date.now(),
+    messages: createDefaultChatMessages(),
+    conversation: [],
+    selectedPushRepo: '',
+    lastRepoRef: '',
+  }
+
+  if (typeof window === 'undefined') {
+    return fallback
+  }
+
+  const now = Date.now()
+  let sessions = pruneExpiredChatSessions(readStoredChatSessions(), now)
+  let activeSessionId = window.sessionStorage.getItem(CHAT_ACTIVE_SESSION_STORAGE_KEY)
+  let activeSession = sessions.find((session) => session.id === activeSessionId)
+
+  if (!activeSession) {
+    activeSessionId = createChatSessionId()
+    activeSession = {
+      id: activeSessionId,
+      createdAt: now,
+      updatedAt: now,
+      messages: createDefaultChatMessages(),
+      conversation: [],
+      selectedPushRepo: '',
+      lastRepoRef: '',
+    }
+    sessions.push(activeSession)
+    window.sessionStorage.setItem(CHAT_ACTIVE_SESSION_STORAGE_KEY, activeSessionId)
+  }
+
+  writeStoredChatSessions(sessions)
+
+  return {
+    id: activeSession.id,
+    createdAt: Number(activeSession.createdAt || now),
+    messages: sanitizeStoredMessages(activeSession.messages),
+    conversation: sanitizeStoredConversation(activeSession.conversation),
+    selectedPushRepo: typeof activeSession.selectedPushRepo === 'string' ? activeSession.selectedPushRepo : '',
+    lastRepoRef: typeof activeSession.lastRepoRef === 'string' ? activeSession.lastRepoRef : '',
+  }
+}
+
+const persistActiveChatSessionState = ({
+  sessionId,
+  messages,
+  conversation,
+  selectedPushRepo = '',
+  lastRepoRef = '',
+}) => {
+  if (!sessionId || typeof window === 'undefined') return
+
+  const now = Date.now()
+  const sessions = pruneExpiredChatSessions(readStoredChatSessions(), now)
+  const existingIndex = sessions.findIndex((session) => session.id === sessionId)
+  const createdAt = existingIndex >= 0 ? Number(sessions[existingIndex].createdAt || now) : now
+
+  const nextSession = {
+    id: sessionId,
+    createdAt,
+    updatedAt: now,
+    messages: sanitizeStoredMessages(messages),
+    conversation: sanitizeStoredConversation(conversation),
+    selectedPushRepo: typeof selectedPushRepo === 'string' ? selectedPushRepo : '',
+    lastRepoRef: typeof lastRepoRef === 'string' ? lastRepoRef : '',
+  }
+
+  if (existingIndex >= 0) {
+    sessions[existingIndex] = nextSession
+  } else {
+    sessions.push(nextSession)
+  }
+
+  writeStoredChatSessions(sessions)
+}
+
 const Chat = () => {
-  const [messages, setMessages] = useState([
-    { role: 'assistant', content: "Hello! I'm your GitHub Agent.\n\nI can help you with:\n\n- List your repositories\n- Create or delete repositories\n- Manage issues, branches, PRs\n- Upload files to GitHub\n- Code help and programming questions\n\nWhat would you like help with?" }
-  ])
+  const initialSessionStateRef = useRef(null)
+  if (!initialSessionStateRef.current) {
+    initialSessionStateRef.current = getOrCreateActiveChatSessionState()
+  }
+  const initialSessionState = initialSessionStateRef.current
+
+  const [messages, setMessages] = useState(() => initialSessionState.messages)
   const [input, setInput] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const [mousePosition, setMousePosition] = useState({ x: 50, y: 50 })
@@ -481,9 +644,9 @@ const Chat = () => {
   const [userAvatar, setUserAvatar] = useState(null)
   const [uploadedFiles, setUploadedFiles] = useState([])
   const [isUploading, setIsUploading] = useState(false)
-  const [conversation, setConversation] = useState([])
+  const [conversation, setConversation] = useState(() => initialSessionState.conversation)
   const [repos, setRepos] = useState([])
-  const [selectedPushRepo, setSelectedPushRepo] = useState('')
+  const [selectedPushRepo, setSelectedPushRepo] = useState(() => initialSessionState.selectedPushRepo)
   const [targetFolderPath, setTargetFolderPath] = useState('')
   const [isQuickPushing, setIsQuickPushing] = useState(false)
   const [suggestedRepoName, setSuggestedRepoName] = useState('')
@@ -500,7 +663,28 @@ const Chat = () => {
   const messagesEndRef = useRef(null)
   const streamingTimeoutRef = useRef(null)
   const streamActiveRef = useRef(true)
-  const lastRepoRef = useRef(null)
+  const sessionIdRef = useRef(initialSessionState.id)
+  const sessionCreatedAtRef = useRef(initialSessionState.createdAt || Date.now())
+  const lastRepoRef = useRef(initialSessionState.lastRepoRef || null)
+
+  const rotateToNewChatSession = () => {
+    const nextSessionId = createChatSessionId()
+    const now = Date.now()
+    sessionIdRef.current = nextSessionId
+    sessionCreatedAtRef.current = now
+
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.setItem(CHAT_ACTIVE_SESSION_STORAGE_KEY, nextSessionId)
+    }
+
+    setMessages(createDefaultChatMessages())
+    setConversation([])
+    setSelectedPushRepo('')
+    setUploadedFiles([])
+    setTargetFolderPath('')
+    setSuggestedRepoName('')
+    lastRepoRef.current = null
+  }
 
   const streamResponse = async (content) => {
     let currentContent = ''
@@ -539,6 +723,16 @@ const Chat = () => {
     }
   }
 
+  const extractLatestReadmeDraftFromMessages = () => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const content = messages[i]?.content
+      if (!content || typeof content !== 'string') continue
+      const extracted = extractReadmeContentFromText(content)
+      if (extracted) return extracted
+    }
+    return ''
+  }
+
   useEffect(() => {
     const groqKey = localStorage.getItem('groq_api_key')
     const githubToken = localStorage.getItem('github_token')
@@ -569,6 +763,16 @@ const Chat = () => {
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages])
+
+  useEffect(() => {
+    persistActiveChatSessionState({
+      sessionId: sessionIdRef.current,
+      messages,
+      conversation,
+      selectedPushRepo,
+      lastRepoRef: lastRepoRef.current || '',
+    })
+  }, [messages, conversation, selectedPushRepo])
 
   useEffect(() => {
     return () => {
@@ -956,6 +1160,191 @@ const Chat = () => {
         })
       }
 
+      case 'upsert_repo_readme': {
+        if (!params.owner || !params.repo) {
+          throw new Error('Target repository is required in owner/repo format.')
+        }
+
+        const repoInfo = await githubRequest(token, `/repos/${params.owner}/${params.repo}`)
+        const targetBranch = params.branch || repoInfo.default_branch || 'main'
+        const encodedBranch = encodeURIComponent(targetBranch)
+
+        let readmeContent = typeof params.content === 'string' ? params.content.trim() : ''
+        let source = readmeContent ? 'message content' : null
+
+        if (!readmeContent) {
+          const recentDraft = extractLatestReadmeDraftFromMessages()
+          if (recentDraft) {
+            readmeContent = recentDraft
+            source = 'recent chat draft'
+          }
+        }
+
+        if (!readmeContent) {
+          readmeContent = `# ${params.repo}\n\nProject README added by GitHub Agent.\n`
+          source = 'fallback template'
+        }
+
+        let existingSha = null
+        try {
+          const existingReadme = await githubRequest(token, `/repos/${params.owner}/${params.repo}/contents/README.md?ref=${encodedBranch}`)
+          existingSha = existingReadme?.sha || null
+        } catch (error) {
+          if (error?.status !== 404 && !String(error.message || '').toLowerCase().includes('not found')) {
+            throw error
+          }
+        }
+
+        const writeResult = await githubRequest(token, `/repos/${params.owner}/${params.repo}/contents/README.md`, {
+          method: 'PUT',
+          body: {
+            message: existingSha ? 'Update README via GitHub Agent' : 'Add README via GitHub Agent',
+            content: encodeToBase64(readmeContent),
+            branch: targetBranch,
+            ...(existingSha ? { sha: existingSha } : {}),
+          },
+        })
+
+        const expectedSha = writeResult?.content?.sha || null
+        const expectedNormalizedContent = readmeContent.replace(/\r\n/g, '\n').trim()
+        let verifiedReadme = null
+
+        for (let attempt = 0; attempt < 8; attempt += 1) {
+          try {
+            const candidate = await githubRequest(token, `/repos/${params.owner}/${params.repo}/contents/README.md?ref=${encodedBranch}`, { maxRetries: 1 })
+            let decodedCandidate = ''
+            if (candidate?.content) {
+              try {
+                decodedCandidate = decodeFromBase64(String(candidate.content).replace(/\n/g, ''))
+              } catch {
+                decodedCandidate = ''
+              }
+            }
+            const candidateNormalizedContent = decodedCandidate.replace(/\r\n/g, '\n').trim()
+            const shaMatches = Boolean(candidate?.sha && expectedSha && candidate.sha === expectedSha)
+            const contentMatches = candidateNormalizedContent.length > 0 && candidateNormalizedContent === expectedNormalizedContent
+            if (shaMatches || contentMatches) {
+              verifiedReadme = candidate
+              break
+            }
+          } catch {
+            // Retry below.
+          }
+          await sleep(Math.min(4000, 700 * (attempt + 1)))
+        }
+
+        if (!verifiedReadme && writeResult?.commit?.sha) {
+          try {
+            const branchData = await githubRequest(token, `/repos/${params.owner}/${params.repo}/branches/${encodedBranch}`, { maxRetries: 1 })
+            if (branchData?.commit?.sha === writeResult.commit.sha) {
+              verifiedReadme = {
+                html_url: writeResult?.content?.html_url || `https://github.com/${params.owner}/${params.repo}/blob/${targetBranch}/README.md`,
+                sha: expectedSha,
+              }
+            }
+          } catch {
+            // Branch fallback check failed; keep failure below.
+          }
+        }
+
+        if (!verifiedReadme) {
+          throw new Error('README write was accepted, but verification did not converge yet. Please retry once; if it persists, check branch protection/required checks on the target branch.')
+        }
+
+        return {
+          repo: `${params.owner}/${params.repo}`,
+          branch: targetBranch,
+          readmeUrl: verifiedReadme.html_url || writeResult?.content?.html_url || `https://github.com/${params.owner}/${params.repo}/blob/${targetBranch}/README.md`,
+          commitSha: writeResult?.commit?.sha || null,
+          source,
+          verified: true,
+        }
+      }
+
+      case 'upsert_profile_readme': {
+        const userInfo = await githubRequest(token, '/user')
+        const profileRepoFullName = `${userInfo.login}/${userInfo.login}`
+        const sourceRepoFullName = params.sourceRepo || lastRepoRef.current || ''
+
+        let readmeContent = typeof params.content === 'string' ? params.content.trim() : ''
+        let source = readmeContent ? 'provided message content' : null
+
+        if (!readmeContent) {
+          let sourceOwner = userInfo.login
+          let sourceRepo = userInfo.login
+          if (sourceRepoFullName && sourceRepoFullName.includes('/')) {
+            const [ownerPart, repoPart] = sourceRepoFullName.split('/')
+            if (ownerPart && repoPart) {
+              sourceOwner = ownerPart
+              sourceRepo = repoPart
+            }
+          }
+
+          try {
+            const sourceReadme = await githubRequest(token, `/repos/${sourceOwner}/${sourceRepo}/readme`)
+            if (sourceReadme?.content) {
+              readmeContent = decodeFromBase64(String(sourceReadme.content).replace(/\n/g, ''))
+              source = `${sourceOwner}/${sourceRepo}`
+            }
+          } catch (error) {
+            console.error('Could not fetch source README for profile update:', error)
+          }
+        }
+
+        if (!readmeContent) {
+          readmeContent = `# ${userInfo.name || userInfo.login}\n\n${userInfo.bio || 'Welcome to my GitHub profile.'}\n`
+          source = source || 'generated fallback template'
+        }
+
+        let createdProfileRepo = false
+        try {
+          await githubRequest(token, `/repos/${userInfo.login}/${userInfo.login}`)
+        } catch (error) {
+          if (error?.status === 404) {
+            await githubRequest(token, '/user/repos', {
+              method: 'POST',
+              body: {
+                name: userInfo.login,
+                description: `${userInfo.login} profile README`,
+                private: false,
+                auto_init: true,
+              },
+            })
+            createdProfileRepo = true
+          } else {
+            throw error
+          }
+        }
+
+        let existingReadmeSha = null
+        try {
+          const existingReadme = await githubRequest(token, `/repos/${userInfo.login}/${userInfo.login}/contents/README.md`)
+          existingReadmeSha = existingReadme?.sha || null
+        } catch (error) {
+          if (error?.status !== 404 && !String(error.message || '').toLowerCase().includes('not found')) {
+            throw error
+          }
+        }
+
+        const updatePayload = {
+          message: existingReadmeSha ? 'Update profile README via GitHub Agent' : 'Add profile README via GitHub Agent',
+          content: encodeToBase64(readmeContent),
+          ...(existingReadmeSha ? { sha: existingReadmeSha } : {}),
+        }
+
+        const updateResult = await githubRequest(token, `/repos/${userInfo.login}/${userInfo.login}/contents/README.md`, {
+          method: 'PUT',
+          body: updatePayload,
+        })
+
+        return {
+          profileRepo: profileRepoFullName,
+          readmeUrl: updateResult?.content?.html_url || `https://github.com/${profileRepoFullName}/blob/main/README.md`,
+          source,
+          createdProfileRepo,
+        }
+      }
+
       case 'close_issue': {
         return githubRequest(token, `/repos/${params.owner}/${params.repo}/issues/${params.issue_number}`, {
           method: 'PATCH',
@@ -1148,6 +1537,15 @@ const Chat = () => {
       return operations
     }
 
+    const isDirectRepoUrlOnly = /^https?:\/\/(?:www\.)?github\.com\/[^/\s]+\/[^/\s?#/]+\/?$/i.test(message.trim())
+    if (repoRef && isDirectRepoUrlOnly) {
+      operations.push({
+        type: 'get_repo',
+        params: { owner: repoRef.owner, repo: repoRef.repo },
+      })
+      return operations
+    }
+
     // Helper to check if a word is standalone (not part of another word)
     const hasWord = (text, word) => {
       const regex = new RegExp(`\\b${word}\\b`)
@@ -1269,6 +1667,43 @@ const Chat = () => {
 
     if (asksRepoCount) {
       operations.push({ type: 'count_owned_repos' })
+      return operations
+    }
+
+    // REPOSITORY README WRITE/UPDATE
+    const asksReadmeWrite = (msg.includes('readme') || msg.includes('read me')) &&
+      (hasWord(msg, 'add') || hasWord(msg, 'create') || hasWord(msg, 'update') || hasWord(msg, 'commit') || hasWord(msg, 'push') || hasWord(msg, 'put'))
+    const isProfileReadmeRequest = msg.includes('profile') || msg.includes('github profile') || hasWord(msg, 'bio')
+
+    if (asksReadmeWrite && !isProfileReadmeRequest) {
+      const targetRepoFullName = repoRef?.full || lastRepoRef.current || selectedPushRepo || ''
+      if (targetRepoFullName.includes('/')) {
+        const [owner, repo] = targetRepoFullName.split('/')
+        operations.push({
+          type: 'upsert_repo_readme',
+          params: {
+            owner,
+            repo,
+            content: extractReadmeContentFromText(message),
+          },
+        })
+        return operations
+      }
+    }
+
+    // PROFILE README WRITE/UPDATE
+    const asksProfileReadmeUpdate = isProfileReadmeRequest &&
+      (msg.includes('readme') || msg.includes('read me')) &&
+      (hasWord(msg, 'add') || hasWord(msg, 'set') || hasWord(msg, 'update') || hasWord(msg, 'copy') || hasWord(msg, 'put') || hasWord(msg, 'sync'))
+
+    if (asksProfileReadmeUpdate) {
+      operations.push({
+        type: 'upsert_profile_readme',
+        params: {
+          sourceRepo: repoRef?.full || lastRepoRef.current || '',
+          content: extractReadmeContentFromText(message),
+        },
+      })
       return operations
     }
 
@@ -1525,6 +1960,47 @@ const Chat = () => {
         return content.trim()
       }
 
+      case 'get_repo': {
+        const defaultBranch = result.default_branch || 'main'
+        let content = 'REPOSITORY DETAILS:\n\n'
+        content += `Name: ${result.full_name}\n`
+        content += `Branch: ${defaultBranch}\n`
+        content += `Visibility: ${result.private ? 'Private' : 'Public'}\n`
+        content += `Description: ${result.description || 'No description'}\n`
+        content += `Stars: ${result.stargazers_count} | Forks: ${result.forks_count} | Watchers: ${result.watchers_count}\n`
+        content += `URL: ${result.html_url}`
+        return content
+      }
+
+      case 'upsert_repo_readme': {
+        let content = 'README COMMITTED (VERIFIED)\n\n'
+        content += `Repository: ${result.repo}\n`
+        content += `Branch: ${result.branch}\n`
+        if (result.commitSha) {
+          content += `Commit: ${result.commitSha.slice(0, 12)}\n`
+        }
+        if (result.source) {
+          content += `Source: ${result.source}\n`
+        }
+        content += `README: ${result.readmeUrl}`
+        return content
+      }
+
+      case 'upsert_profile_readme': {
+        let content = 'PROFILE README UPDATED\n\n'
+        content += `Repository: ${result.profileRepo}\n`
+        if (result.source) {
+          content += `Source README: ${result.source}\n`
+        }
+        if (result.createdProfileRepo) {
+          content += 'Profile repository was created.\n'
+        }
+        if (result.readmeUrl) {
+          content += `README: ${result.readmeUrl}`
+        }
+        return content.trim()
+      }
+
       case 'search_repos': {
         const searchResults = result.items || []
         if (searchResults.length === 0) {
@@ -1604,9 +2080,28 @@ const Chat = () => {
     }
   }
 
+  const buildLLMConversationFromMessages = (messageHistory = []) => {
+    if (!Array.isArray(messageHistory)) return []
+    return messageHistory
+      .filter((entry) => {
+        const isValidRole = entry?.role === 'user' || entry?.role === 'assistant'
+        const hasContent = typeof entry?.content === 'string' && entry.content.trim().length > 0
+        return isValidRole && hasContent
+      })
+      .map((entry) => ({
+        role: entry.role === 'user' ? 'user' : 'assistant',
+        content: entry.content.trim(),
+      }))
+      .slice(-20)
+  }
+
   const handleSubmit = async (e) => {
     e.preventDefault()
     if (!input.trim() || isLoading) return
+
+    if (Date.now() - sessionCreatedAtRef.current >= CHAT_SESSION_TTL_MS) {
+      rotateToNewChatSession()
+    }
 
     // Cancel any ongoing streaming
     streamActiveRef.current = false
@@ -1757,7 +2252,7 @@ const Chat = () => {
     if (isLikelyGitHubIntent(userMessage)) {
       updateLastAssistantMessage(() => ({
         role: 'assistant',
-        content: "I couldn’t map that GitHub command safely. Please include a clear target like `owner/repo` or a GitHub URL and the action.\n\nExamples:\n- `How many repositories do I have?`\n- `List 3 most recently created repositories`\n- `Delete repo AnubhavChaturvedi-GitHub/re`\n- `List issues on AnubhavChaturvedi-GitHub/my-new-repo`",
+        content: "I couldn’t map that GitHub command safely. Please include a clear target like `owner/repo` or a GitHub URL and the action.\n\nExamples:\n- `How many repositories do I have?`\n- `Add this README to AnubhavChaturvedi-GitHub/github-agent`\n- `List 3 most recently created repositories`\n- `Delete repo AnubhavChaturvedi-GitHub/re`\n- `List issues on AnubhavChaturvedi-GitHub/my-new-repo`",
         status: null,
       }))
       setIsLoading(false)
@@ -1765,7 +2260,8 @@ const Chat = () => {
     }
 
     // If no GitHub operation detected, use LLM for general chat
-    const newConversation = [...conversation, { role: 'user', content: userMessage }]
+    const conversationHistory = buildLLMConversationFromMessages(messages)
+    const newConversation = [...conversationHistory, { role: 'user', content: userMessage }].slice(-20)
     setConversation(newConversation)
     
     updateLastAssistantMessage((last) => ({ ...last, status: 'thinking' }))
@@ -1810,7 +2306,7 @@ const Chat = () => {
       const assistantResponseRaw = data.choices[0]?.message?.content || "I apologize, but I couldn't generate a response. Please try again."
       const assistantResponse = formatReadableAssistantText(assistantResponseRaw)
       
-      setConversation(prev => [...prev, { role: 'assistant', content: assistantResponse }])
+      setConversation(prev => [...prev, { role: 'assistant', content: assistantResponse }].slice(-20))
       
       // Stream the response
       await streamResponse(assistantResponse)
