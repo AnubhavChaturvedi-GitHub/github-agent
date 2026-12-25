@@ -11,7 +11,7 @@
 > [!CAUTION]
 > **It can delete a repository without asking you first.** The command rules look for words, so even "don't delete repo demo" is read as "delete demo". Use a token that is **not** allowed to delete, or a test account.
 
-![A real recording: a new repository and its README are made from the chat](Demo%20Video.gif)
+<img alt="A real chat. You write: create new repo called test in my github. It answers: repository created, with the link. You write: create one readme md for this and push. It answers: readme committed" src=".github/readme/chat.webp" width="100%">
 
 ## Start
 
