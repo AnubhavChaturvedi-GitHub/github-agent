@@ -1,77 +1,60 @@
-# GitHub Agent: Browser-Native AI Assistant for GitHub
+<picture>
+  <source media="(min-width: 640px) and (prefers-color-scheme: dark)" srcset=".github/readme/banner-dark.svg">
+  <source media="(min-width: 640px) and (prefers-color-scheme: light)" srcset=".github/readme/banner-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset=".github/readme/banner-dark-phone.svg">
+  <source media="(prefers-color-scheme: light)" srcset=".github/readme/banner-light-phone.svg">
+  <img alt="GitHub Agent: Type it, GitHub does it. A chat page for your GitHub account. Make repositories, open issues, push files." src=".github/readme/banner-light.svg" width="100%">
+</picture>
 
-> Chat with your GitHub repositories from a local web app. Browse code, search repos, review issues and run repository tasks through an AI assistant that runs entirely in your browser with no backend server.
+<img alt="React 19" src=".github/readme/pill-react-19.svg" height="26"> <img alt="Runs in your browser" src=".github/readme/pill-runs-in-your-browser.svg" height="26"> <img alt="No server" src=".github/readme/pill-no-server.svg" height="26"> <img alt="Needs a token" src=".github/readme/pill-needs-a-token.svg" height="26">
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)](LICENSE.txt)
-[![Vite](https://img.shields.io/badge/Vite-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vitejs.dev/)
-[![JavaScript](https://img.shields.io/badge/JavaScript-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black)](https://developer.mozilla.org/docs/Web/JavaScript)
-[![No Backend](https://img.shields.io/badge/Backend-None_Required-success?style=for-the-badge)](#)
+> [!CAUTION]
+> **It can delete a repository without asking you first.** The command rules look for words, so even "don't delete repo demo" is read as "delete demo". Use a token that is **not** allowed to delete, or a test account.
 
-![GitHub Agent demo](Demo%20Video.gif)
+![A real recording: a new repository and its README are made from the chat](Demo%20Video.gif)
 
-## What it does
-
-GitHub Agent is a single-page app that connects to the GitHub API with your personal access token and puts an AI assistant in front of it. Ask questions about a repository in plain English and get answers grounded in the actual code, issues and commit history.
-
-Because it is browser native, your token never leaves your machine. There is no server to deploy and nothing to trust beyond the code in this repo.
-
-## Features
-
-- **Repository chat**: ask about any repo you can access and get answers from real file contents
-- **Code search**: find functions, patterns and files across a repository
-- **Issue and PR context**: pull in discussions to inform answers
-- **Local first**: your GitHub token stays in the browser, no proxy server
-- **Zero deployment**: `npm run dev` and you are working
-- **Fast**: built on Vite for instant startup and hot reload
-
-## Getting started
-
-### Prerequisites
-
-- Node.js 18 or newer
-- A GitHub personal access token with `repo` scope
-
-### Installation
+## Start
 
 ```bash
-git clone https://github.com/AnubhavChaturvedi-GitHub/github-agent.git
+git clone --depth 1 https://github.com/AnubhavChaturvedi-GitHub/github-agent.git
 cd github-agent
-npm install
-npm run dev
+npm install && npm run dev
 ```
 
-Open the printed localhost URL, paste your token when prompted, and pick a repository.
+Open the address it prints. Paste a GitHub token. For free chat, also paste a [Groq](https://console.groq.com) key.
 
-### Build for production
+**A safe token:** on GitHub choose *Fine-grained token*, pick only the repositories you want to try, and leave *Administration* off. Then nothing can be deleted. It also cannot make new repositories, because GitHub puts both under the same permission. The button inside the app asks for a much wider token, so make this one yourself.
 
-```bash
-npm run build
-npm run preview
-```
+## How it works
 
-The output in `dist/` is a static bundle you can host anywhere.
+<picture>
+  <source media="(min-width: 640px) and (prefers-color-scheme: dark)" srcset=".github/readme/how-dark.svg">
+  <source media="(min-width: 640px) and (prefers-color-scheme: light)" srcset=".github/readme/how-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset=".github/readme/how-dark-phone.svg">
+  <source media="(prefers-color-scheme: light)" srcset=".github/readme/how-light-phone.svg">
+  <img alt="How it works: 1. You type: &quot;create a new repo called test&quot; 2. Word rules: Fixed rules find the command. This part is not AI. 3. GitHub: The page calls the GitHub API with your token. 4. No rule fits?: Then the message goes to a chat model at Groq." src=".github/readme/how-light.svg" width="100%">
+</picture>
 
-## Security note
+## What it can do
 
-Create a **fine-grained** personal access token scoped to only the repositories you want the agent to see, and give it read-only permissions unless you specifically need writes. Never commit a token to a repository.
+| Ask for | It does |
+|:--|:--|
+| "list my repos" | Shows your repositories |
+| "create a new repo called test" | Makes it |
+| Issues | Lists and opens them |
+| Files | Pushes text files you choose |
 
-## Tech stack
+## Good to know
 
-Vite, vanilla JavaScript, the GitHub REST API, ESLint.
+- The token and the key are saved in the browser, as plain text, on your computer. Use it only on your own computer.
+- The token goes to GitHub only. The chat text goes to Groq, and it can contain the names of your repositories.
+- Push text files only. Pictures and other binary files arrive broken.
+- It does not read your code to answer questions.
 
-## Contributing
+## Licence
 
-Issues and pull requests are welcome.
+All rights reserved, see [LICENSE.txt](LICENSE.txt). You can look and learn. Please ask before you copy.
 
-## License
+---
 
-Released under the [MIT License](LICENSE.txt).
-
-## Author
-
-**Anubhav Chaturvedi**, founder of [NetHyTech](https://www.youtube.com/@NetHyTech), a developer community of 30,000+ members.
-
-[![YouTube](https://img.shields.io/badge/YouTube-NetHyTech-FF0000?style=flat-square&logo=youtube&logoColor=white)](https://www.youtube.com/@NetHyTech)
-[![LinkedIn](https://img.shields.io/badge/LinkedIn-Connect-0A66C2?style=flat-square&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/anubhav-chaturvedi-/)
-
-If this project saved you time, a star on the repo helps other people find it.
+<sub>The disc on top is a row of still drawings and one line of CSS. <a href="https://github.com/AnubhavChaturvedi-GitHub">See how it moves</a>. Made by Anubhav Chaturvedi in Bengaluru, India · <a href="https://www.youtube.com/@NetHyTech">YouTube</a> · <a href="https://www.linkedin.com/in/anubhav-chaturvedi-/">LinkedIn</a></sub>
